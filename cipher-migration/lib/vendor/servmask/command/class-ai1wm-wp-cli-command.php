@@ -298,6 +298,26 @@ if ( class_exists( 'WP_CLI_Command' ) ) {
 			Cipher_Restore_Logger::log( 'restore.completed', array( 'params_keys' => is_array($params) ? array_keys($params) : 'not_array' ) );
 
 			WP_CLI::log( 'Restore complete.' );
+		} 
+/**
+		 * Interactive restore wizard (auto-discovery + health check).
+		 *
+		 * Example:
+		 * $ wp ncres restore-wizard
+		 *
+		 * @subcommand restore-wizard
+		 */
+		public function restore_wizard( $args, $assoc_args ) {
+			$script = dirname( __FILE__, 5 ) . '/scripts/universal_restore.sh';
+			if ( ! is_file( $script ) ) {
+				WP_CLI::error( 'Wizard script not found: ' . $script );
+			}
+			if ( ! function_exists( 'passthru' ) ) {
+				WP_CLI::error( 'passthru() is disabled. Run directly: bash ' . $script );
+			}
+			$code = 0;
+			passthru( 'CIPHER_FORCE_COLOR=1 bash ' . escapeshellarg( $script ), $code );
+			exit( $code );
 		}
 	}
 }

@@ -370,3 +370,12 @@ require_once AI1WM_MODEL_PATH .
 require_once AI1WM_MODEL_PATH .
 			DIRECTORY_SEPARATOR .
 			'class-ai1wm-handler.php';
+
+// CIPHER: ensure backups dir exists (this fork has no activation hook)
+if ( defined( 'AI1WM_BACKUPS_PATH' ) && ! is_dir( AI1WM_BACKUPS_PATH ) ) {
+	if ( function_exists( 'wp_mkdir_p' ) ) {
+		wp_mkdir_p( AI1WM_BACKUPS_PATH );
+	} else {
+		@mkdir( AI1WM_BACKUPS_PATH, 0755, true );
+	}
+}
