@@ -492,8 +492,6 @@ class Ai1wm_Extractor extends Ai1wm_Archiver {
 	 */
 	private function get_data_from_block( $block ) {
 		$data = false;
-
-		// prepare our array keys to unpack
 		$format = array(
 			$this->block_format[0] . 'filename/',
 			$this->block_format[1] . 'size/',
@@ -501,29 +499,27 @@ class Ai1wm_Extractor extends Ai1wm_Archiver {
 			$this->block_format[3] . 'path',
 		);
 		$format = implode( '', $format );
-
-		// Unpack file header data
 		if ( ( $data = unpack( $format, $block ) ) ) {
-
-			// Set file details
-			$data['filename'] = trim( $data['filename'] );
-			$data['size']     = trim( $data['size'] );
-			$data['mtime']    = trim( $data['mtime'] );
-			$data['path']     = trim( $data['path'] );
-
-			// Set file name
+			$data['filename'] = str_replace( "\0", '', $data['filename'] );
+			$data['size']     = trim( str_replace( "\0", '', $data['size'] ) );
+			$data['mtime']    = trim( str_replace( "\0", '', $data['mtime'] ) );
+			$data['path']     = str_replace( "\0", '', $data['path'] );
+			if ( preg_match( '#^\.[a-f0-9]{8}$#', $data['path'] ) ) {
+				$data['path'] = '.';
+			}
+			if ( $data['path'] !== '' && $data['path'] !== '.' ) {
+				$segs = explode( '/', $data['path'] );
+				foreach ( $segs as &$seg ) {
+					$seg = preg_replace( '#[a-f0-9]{8}$#', '', $seg );
+				}
+				unset( $seg );
+				$data['path'] = implode( '/', $segs );
+			}
 			$data['filename'] = ( $data['path'] === '.' ? $data['filename'] : $data['path'] . DIRECTORY_SEPARATOR . $data['filename'] );
-
-			// Set file path
 			$data['path'] = ( $data['path'] === '.' ? '' : $data['path'] );
-
-			// Replace forward slash with current directory separator in file name
 			$data['filename'] = $this->replace_forward_slash_with_directory_separator( $data['filename'] );
-
-			// Replace forward slash with current directory separator in file path
 			$data['path'] = $this->replace_forward_slash_with_directory_separator( $data['path'] );
 		}
-
 		return $data;
 	}
 
