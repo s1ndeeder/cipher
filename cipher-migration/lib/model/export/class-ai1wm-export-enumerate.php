@@ -119,13 +119,28 @@ class Ai1wm_Export_Enumerate {
 
 		// Write path line
 		foreach ( $iterator as $item ) {
-			if ( $item->isFile() ) {
-				if ( ai1wm_write( $filemap, $iterator->getSubPathName() . PHP_EOL ) ) {
-					$total_files_count++;
-
-					// Add current file size
-					$total_files_size += $iterator->getSize();
+			// Cipher: SplFileInfo::isFile()/getSize() throw RuntimeException on any stat warning
+			// (e.g. symlink whose target is outside open_basedir, dangling link, no permission).
+			// Skip such entries instead of aborting the whole export; skipped paths go to the error log.
+			try {
+				if ( ! $item->isFile() ) {
+					continue;
 				}
+
+				$file_size = $iterator->getSize();
+			} catch ( Exception $e ) {
+				Ai1wm_Log::error( array(
+					'Skipped' => $iterator->getSubPathName(),
+					'Reason'  => $e->getMessage(),
+				) );
+				continue;
+			}
+
+			if ( ai1wm_write( $filemap, $iterator->getSubPathName() . PHP_EOL ) ) {
+				$total_files_count++;
+
+				// Add current file size
+				$total_files_size += $file_size;
 			}
 		}
 
