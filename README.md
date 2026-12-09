@@ -57,6 +57,33 @@ wp ai1wm restore /path/to/backup.wpress --yes
 wp ai1wm list-backups
 ```
 
+### After restore (CLI)
+
+`wp ncres restore <file>` finishes with three extra steps:
+
+1. **.htaccess reset** — current `.htaccess` is copied to `.htaccess.cipher-<date>.bak`, then replaced with the WordPress default block (same output as *Settings → Permalinks → Save*). Cached `rewrite_rules` are dropped so WordPress rebuilds them on the next request. Fixes 404 on inner pages after a CLI restore.
+2. **Site check through this server** — home, one inner page (latest post/page) and `wp-login.php` are requested with the host pinned to this server's IP (`CURLOPT_RESOLVE`, like `curl --resolve`), so it works before DNS is switched. Prints status codes, off-host redirects, last PHP fatal on 5xx, SSL validity, where DNS points now, and a ready hosts-file line.
+3. **Delete plugin?** — asked only in an interactive terminal, default **No**.
+
+| Flag | Effect |
+|------|--------|
+| `--keep-htaccess` | Do not touch `.htaccess` |
+| `--skip-check` | Skip the HTTP check |
+| `--check-ip=<ip>` | Server IP to check through (default: hostname IP, then `127.0.0.1`) |
+| `--keep-plugin` | Do not ask to delete the plugin |
+| `--delete-plugin` | Delete the plugin without asking |
+
+Separate commands:
+
+```bash
+wp ncres post-restore [--keep-htaccess] [--check-ip=<ip>]   # steps 1–2 only, e.g. after a manual restore
+wp ncres self-delete                                        # deactivate + delete plugin, backups stay
+```
+
+### Export and foreign symlinks
+
+Entries that PHP cannot stat (symlink pointing outside `open_basedir`, dangling link, no permission) are skipped during export instead of aborting it with `Unable to export`. Skipped paths are written to `storage/error.log`.
+
 ## Restoring Archives Without the Plugin
 
 For cases where the plugin won't run (different PHP version, missing dependencies), use the standalone Python extractor:

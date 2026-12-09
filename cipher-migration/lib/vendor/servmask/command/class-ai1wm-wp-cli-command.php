@@ -210,10 +210,38 @@ if ( class_exists( 'WP_CLI_Command' ) ) {
 		/**
 		 * Restores a backup.
 		 *
-		 * Example:
-		 * $ wp ncres restore migration-wp-20170913-095743-931.ncpress
-		 * Restore in progress...
-		 * Restore complete.
+		 * After the restore (Cipher): .htaccess is reset to the WordPress default
+		 * (old one kept as .htaccess.cipher-<date>.bak), the site is requested through
+		 * this server's IP (home, one inner page, wp-login.php), then you are asked
+		 * whether to delete the plugin.
+		 *
+		 * ## OPTIONS
+		 *
+		 * <file>
+		 * : Backup file name in wp-content/ai1wm-backups (.ncpress or .wpress)
+		 *
+		 * [--keep-htaccess]
+		 * : Do not touch .htaccess after restore
+		 *
+		 * [--skip-check]
+		 * : Do not run the HTTP check of the restored site
+		 *
+		 * [--check-ip=<ip>]
+		 * : IP of this server to check the site through (default: hostname IP, then 127.0.0.1)
+		 *
+		 * [--keep-plugin]
+		 * : Do not ask to delete the plugin after restore
+		 *
+		 * [--delete-plugin]
+		 * : Delete the plugin after restore without asking
+		 *
+		 * [--yes]
+		 * : Accepted for compatibility with older scripts (restore never asks before starting)
+		 *
+		 * ## EXAMPLES
+		 *
+		 *     $ wp ncres restore migration-wp-20170913-095743-931.ncpress
+		 *     $ wp ncres restore site.wpress --check-ip=198.54.115.10 --delete-plugin
 		 *
 		 * @subcommand restore
 		 */
@@ -298,7 +326,55 @@ if ( class_exists( 'WP_CLI_Command' ) ) {
 			Cipher_Restore_Logger::log( 'restore.completed', array( 'params_keys' => is_array($params) ? array_keys($params) : 'not_array' ) );
 
 			WP_CLI::log( 'Restore complete.' );
-		} 
+
+			// Cipher: .htaccess reset + HTTP check through this server + optional self-delete
+			Cipher_Post_Restore::run( $assoc_args );
+		}
+
+		/**
+		 * Deactivates and deletes this plugin from the site (backups in wp-content/ai1wm-backups stay).
+		 *
+		 * ## EXAMPLES
+		 *
+		 *     $ wp ncres self-delete
+		 *
+		 * @subcommand self-delete
+		 */
+		public function self_delete( $args, $assoc_args ) {
+			$r = Cipher_Post_Restore::self_delete();
+			if ( 'ok' === $r['status'] ) {
+				WP_CLI::success( $r['message'] );
+			} else {
+				WP_CLI::error( $r['message'] );
+			}
+		}
+
+		/**
+		 * Resets .htaccess to the WordPress default and checks the site through this server.
+		 *
+		 * Same steps that run after `restore`, for sites restored some other way.
+		 *
+		 * ## OPTIONS
+		 *
+		 * [--keep-htaccess]
+		 * : Do not touch .htaccess
+		 *
+		 * [--check-ip=<ip>]
+		 * : IP of this server to check the site through
+		 *
+		 * ## EXAMPLES
+		 *
+		 *     $ wp ncres post-restore
+		 *     $ wp ncres post-restore --keep-htaccess --check-ip=198.54.115.10
+		 *
+		 * @subcommand post-restore
+		 */
+		public function post_restore( $args, $assoc_args ) {
+			Cipher_Restore_Logger::init( 'post-restore' );
+			$assoc_args['keep-plugin'] = true;
+			Cipher_Post_Restore::run( $assoc_args );
+		}
+
 /**
 		 * Interactive restore wizard (auto-discovery + health check).
 		 *

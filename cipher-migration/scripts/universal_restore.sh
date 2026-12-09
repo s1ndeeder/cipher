@@ -106,45 +106,15 @@ fi
 
 # ---- restore ----
 echo; line; printf "  ${AMBER}${B}Restoring...${R}\n"; line
-WP ncres restore "$SEL_NAME"; RC=$?
+# post-restore (.htaccess reset + HTTP check via this server) runs inside the PHP command;
+# plugin deletion is asked at the very end of the wizard instead
+WP ncres restore "$SEL_NAME" --keep-plugin; RC=$?
 echo; line
 if [ $RC -ne 0 ]; then
   printf "  ${RED}${B}x Restore exited with code %d${R}\n" "$RC"
   printf "  ${GREY}Rollback: wp db import %s %s${R}\n" "$SAFETY" "$WP_FLAGS"; line; exit $RC
 fi
 printf "  ${GREEN}${B}+ Restore finished.${R}\n"; line
-
-# =====================================================
-# .htaccess fix (preserve non-WP rules, fix only WP block)
-# =====================================================
-echo; printf "  ${AMBER}${B}Fixing .htaccess / permalinks...${R}\n"
-HT="$WP_ROOT/.htaccess"
-[ -f "$HT" ] && cp -f "$HT" "/tmp/cipher-htaccess-${DOMAIN}-${TS}.bak" && printf "  ${GREY}Old .htaccess backed up to /tmp/${R}\n"
-
-# proper way first: let WP regenerate
-WP rewrite flush --hard >/dev/null 2>&1
-
-# verify WP block exists; if not, inject it (root install, RewriteBase /)
-if [ ! -f "$HT" ] || ! grep -q "BEGIN WordPress" "$HT" 2>/dev/null; then
-  {
-    [ -f "$HT" ] && grep -v "BEGIN WordPress" "$HT" 2>/dev/null  # keep any non-WP lines
-    cat <<'EOF'
-# BEGIN WordPress
-<IfModule mod_rewrite.c>
-RewriteEngine On
-RewriteBase /
-RewriteRule ^index\.php$ - [L]
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule . /index.php [L]
-</IfModule>
-# END WordPress
-EOF
-  } > "${HT}.new" && mv -f "${HT}.new" "$HT"
-  printf "  ${GREEN}+ WP rewrite block written${R}\n"
-else
-  printf "  ${GREEN}+ WP rewrite block present${R}\n"
-fi
 
 # =====================================================
 # Health check — FACTS + EVIDENCE, single verdict
@@ -171,15 +141,7 @@ printf "  ${B}WP installed:${R} %s   ${B}Tables:${R} %s   ${B}Users:${R} %s\n" \
 HELLO="$(WP post list --post_type=post --field=post_title 2>/dev/null | grep -ic 'Hello world')"
 POSTS="$(WP post list --post_type=post --format=count 2>/dev/null)"
 
-# local HTTP code + redirect target (domain still points to source, so hit locally with Host header)
-HDRS="$(curl -s -o /dev/null -D - -H "Host: $DOMAIN" "http://127.0.0.1/" 2>/dev/null)"
-HTTP="$(printf '%s' "$HDRS" | grep -oiE 'HTTP/[0-9.]+ [0-9]+' | head -1 | grep -oE '[0-9]+$')"
-LOC="$(printf '%s' "$HDRS" | grep -oiE '^location: .*' | head -1 | sed 's/^[Ll]ocation: //; s/[[:space:]]*$//')"
-[ -z "$HTTP" ] && HTTP="$(curl -s -o /dev/null -w '%{http_code}' "https://$DOMAIN/" 2>/dev/null)"
 DB_SITEURL="$(WP option get siteurl 2>/dev/null | sed -E 's#https?://##; s#/.*##')"
-printf "  ${B}HTTP (home, local):${R} %s" "${HTTP:-no-response}"
-[ -n "$LOC" ] && printf "  ${GREY}-> %s${R}" "$LOC"
-printf "\n"
 printf "  ${B}DB siteurl:${R} %s   ${B}This host:${R} %s\n" "${DB_SITEURL:-?}" "$DOMAIN"
 
 # =========== DIAGNOSTICS (multiple checks, not one verdict) ===========
@@ -200,27 +162,6 @@ else
   ok   "Database present ($TBL_N tables, $USERS_N users)"
 fi
 
-# 2. HTTP response
-case "$HTTP" in
-  200)        ok   "Home responds 200 OK" ;;
-  301|302)
-    if [ -n "$DB_SITEURL" ] && [ "$DB_SITEURL" != "$DOMAIN" ]; then
-      warn "Home redirects to old domain ($DB_SITEURL)"
-      hint "wp search-replace '$DB_SITEURL' '$DOMAIN' --all-tables $WP_FLAGS"
-    else
-      ok   "Home responds $HTTP (self-redirect, e.g. http->https — normal)"
-    fi ;;
-  500|503)
-    bad  "Home returns $HTTP (fatal error)"
-    if [ -f "$DBG" ]; then
-      printf "${GREY}"; grep -i "fatal" "$DBG" 2>/dev/null | tail -3; printf "${R}"
-    else
-      hint "No debug.log. Enable: wp config set WP_DEBUG true --raw && wp config set WP_DEBUG_LOG true --raw"
-    fi ;;
-  ""|000)     warn "Home gave no local response (vhost/Host-header mismatch — open in browser)" ;;
-  *)          warn "Home returned HTTP $HTTP — open the site and check" ;;
-esac
-
 # 3. PHP major mismatch (already printed source->dest above; flag only if major differs)
 if [ -n "$SRC_PHP" ] && [ "${SRC_PHP%%.*}" != "${DST_PHP%%.*}" ]; then
   warn "PHP major differs: source ${SRC_PHP%%.*}.x vs destination ${DST_PHP%%.*}.x"
@@ -233,4 +174,12 @@ fi
 line
 printf "  ${GREY}Manual step: open the site and compare against source.${R}\n"
 printf "  ${GREY}Rollback dump: %s${R}\n" "$SAFETY"
+echo
+
+# ---- remove plugin from the site ----
+printf "  ${AMBER}${B}Delete Cipher Migration plugin from this site?${R} ${GREY}[y/N]:${R} "; read -r DEL
+case "$DEL" in
+  y|Y|yes|YES) WP ncres self-delete ;;
+  *) printf "  ${GREY}Plugin kept. Remove later: wp ncres self-delete${R}\n" ;;
+esac
 echo
