@@ -2,7 +2,7 @@
 *.wpress
 *.zip
 storage/
-backups/
+/backups/
 
 # OS files
 .DS_Store
